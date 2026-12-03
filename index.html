@@ -39,7 +39,7 @@ body.auto .tbc{max-height:calc(100dvh - 34px);overflow-y:auto;overscroll-behavio
 body.auto.touch .tbx{display:inline-flex;align-items:center;order:-1;background:#fff!important;color:#1b1d1f!important;border-color:#fff!important;font-weight:700}
 @media(max-width:600px){body.auto header p{display:none}body.auto header h1{font-size:24px}body.auto header .wrap{gap:10px}body.auto header .btns{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}body.auto header .btns>*{flex:none}body.auto header.band{padding-block:14px}body.auto .filters.band{padding-block:12px}}
 body.auto #grip{display:flex;width:100%;min-height:34px;height:34px;justify-content:space-between;align-items:center;gap:12px;border:0;border-radius:0;border-top:3px solid var(--red);background:var(--hd);color:#e6e8ea;font-size:14pt;padding:0 max(4vw,16px);cursor:pointer}
-#grip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#grip .gh{flex:none;color:#aab1b8;font-size:14pt}
+#grip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#grip{cursor:pointer;user-select:none}#grip button.gh{background:none;border:0;min-height:0;padding:0;color:#aab1b8;font:inherit;font-size:14pt;cursor:pointer}#grip .gl{display:flex;align-items:center;gap:2px;min-width:0}#gripPer{font:inherit;font-size:13pt;min-height:28px;height:28px;padding:0 6px;border-radius:6px;border:1px solid #4a4f54;background:#2a2d30;color:#fff;cursor:pointer;max-width:14em}#grip .gh{flex:none;color:#aab1b8;font-size:14pt}
 @media(prefers-reduced-motion:reduce){body.auto #topbar{transition:none}}
 .filters label{display:grid;font-size:14pt;color:var(--mut);gap:2px}
 select,input,textarea{font:inherit;font-size:14pt;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
@@ -187,6 +187,7 @@ dialog::backdrop{background:#0008}
 </div></header>
 
 <div class="band filters hide" id="fbar">
+  <label>期別<select id="fP" class="persel"></select></label>
   <label>大隊<select id="fD"></select></label>
   <label>中隊<select id="fC"></select></label>
   <label>分隊<select id="fS"></select></label>
@@ -199,7 +200,7 @@ dialog::backdrop{background:#0008}
   </nav>
 </div>
 </div>
-<button id="grip" type="button" aria-controls="topbar" aria-expanded="false"><span id="gripTxt">選單</span><span class="gh">滑鼠移到這裡顯示選單 ▾</span></button>
+<div id="grip" aria-expanded="false"><span class="gl"><span id="gripTxt">選單</span><select id="gripPer" class="persel" aria-label="切換期別"></select></span><button type="button" class="gh" aria-controls="topbar">滑鼠移到這裡顯示選單 ▾</button></div>
 </div>
 
 <main class="band"><div class="wrap">
@@ -932,7 +933,7 @@ const defName=fn=>{const v=String(fn),m=v.match(/(?<!\d)(1[0-2]\d)(?!\d)/);const
 function summ(raw){const ps=scoreRows(raw),done=ps.filter(p=>p.st=='及格'||p.st=='不及格');return {n:ps.length,done:done.length,fail:done.filter(p=>p.st=='不及格').length,avg:done.length?+(done.reduce((a,p)=>a+p.tot,0)/done.length).toFixed(1):0}}
 async function autoSave(fn){if(Store.ro){$('src').textContent+='（唯讀檢視：本次匯入只做分析，不會存入測驗紀錄）';return}try{const sm=summ(RAW);const dup=TESTS.find(t=>t.src==fn&&t.n==sm.n);if(dup){CUR=dup;CACHE[dup.id]=RAW;setCurLabel();$('histMsg').textContent='';return}
   const meta=await Store.save({name:defName(fn),src:fn,...sm},RAW);CUR=meta;CACHE[meta.id]=RAW;TESTS=await listAll();if(TESTS[0]&&TESTS[0].id!==meta.id){await useNewest('「'+meta.name+'」已存入測驗紀錄；');$('src').textContent+=' — 剛匯入的「'+meta.name+'」已存檔，因較舊，目前資料改用最新紀錄';return}setCurLabel(' — 已存入測驗紀錄');fillCmpSel();renderHist()}catch(e){$('src').textContent+='（存檔失敗：'+(e.message||e.code||'')+'）'}}
-function setCurLabel(extra){if(CUR)$('src').textContent=`目前資料：${CUR.name}（${CUR.src||''}，${P.length} 筆）${extra||''}`}
+function setCurLabel(extra){fillPer();if(CUR)$('src').textContent=`目前資料：${CUR.name}（${CUR.src||''}，${P.length} 筆）${extra||''}`}
 function renderHist(){$('histTbl').innerHTML=TESTS.length?'<thead><tr><th>名稱</th><th>來源檔案</th><th>存檔時間</th><th class="n">人數</th><th class="n">不及格率</th><th class="n">平均分</th><th></th></tr></thead><tbody>'+TESTS.map(t=>`<tr><td>${Store.ro||t.virt?esc(t.name):`<input data-rn="${esc(t.id)}" value="${esc(t.name)}" aria-label="名稱" style="width:10em;min-height:36px">`}${CUR&&CUR.id==t.id?' <span class="tag t-q">目前</span>':''}</td><td>${esc(t.src||'')}</td><td>${t.virt?'自動同步 ':''}${esc(new Date(t.at).toLocaleString('zh-TW',{hour12:false}))}</td><td class="n">${t.n}</td><td class="n">${t.done?f1(pc(t.fail,t.done))+'%':'—'}</td><td class="n">${t.avg}</td><td><div class="btns"><button data-ld="${esc(t.id)}">載入</button>${Store.ro||t.virt?'':`<button data-dl="${esc(t.id)}">刪除</button>`}</div></td></tr>`).join('')+'</tbody>':'<tbody><tr><td>目前沒有存檔的測驗紀錄，匯入成績檔後會自動存檔。</td></tr></tbody>';
  $('histMsg').textContent=TESTS.length?`共 ${TESTS.length} 筆紀錄。不及格率與平均分為存檔當時的標準計算。`:''}
 async function loadTest(id,quiet){const t=TESTS.find(x=>x.id==id);if(!t)return;$('histMsg').textContent='載入中…';
@@ -945,7 +946,7 @@ $('histTbl').addEventListener('change',async e=>{const i=e.target.closest('[data
 $('histb').onclick=async()=>{$('dlgHist').showModal();$('histMsg').textContent='讀取中…';try{TESTS=await listAll()}catch(e){}renderHist()};$('histClose').onclick=()=>$('dlgHist').close();
 // 年度比較
 let LASTCUR=null;
-function fillCmpSel(){const sp=$('cmpSel'),sc=$('cmpCur'),pv=sp.value,cv=sc.value;
+function fillCmpSel(){fillPer();const sp=$('cmpSel'),sc=$('cmpCur'),pv=sp.value,cv=sc.value;
  const opt=t=>`<option value="${esc(t.id)}">${esc(t.name)}（${t.n} 人）</option>`;
  const curOpts=(!CUR&&RAW.length?`<option value="__cur">目前載入資料（${esc(srcName)}）</option>`:'')+TESTS.map(opt).join('');
  sc.innerHTML=curOpts;sp.innerHTML='<option value="">（請選擇）</option>'+TESTS.map(opt).join('');
@@ -1094,6 +1095,13 @@ $('fixCopy').onclick=()=>{const h=['期別','大隊','中隊','分隊','姓名',
  const TB='\t',NL='\n',T=[h.join(TB),...FIX.map(x=>[x.t.name,x.p.D,x.p.C,x.p.S,x.p.name,x.it.n,x.v,x.it.u,'超出合理範圍 '+x.it.lim[0]+'–'+x.it.lim[1]].join(TB))].join(NL);
  navigator.clipboard.writeText(T).then(()=>{$('fixCopy').textContent='已複製';setTimeout(()=>$('fixCopy').textContent='複製清單',1500)},()=>{$('fixCopy').textContent='無法複製'})};
 frSync();
+
+// 期別下拉選單（上方收合列與篩選列）
+function fillPer(){const o=(!CUR&&RAW.length?`<option value="__cur">${esc(srcName)}</option>`:'')+TESTS.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}${t.virt?'':'（匯入）'}</option>`).join('');
+ for(const id of ['gripPer','fP']){const el=$(id);if(!el)continue;el.innerHTML=o||'<option value="">（尚無資料）</option>';el.value=CUR?CUR.id:(RAW.length?'__cur':'');el.disabled=!TESTS.length}}
+for(const id of ['gripPer','fP']){const el=$(id);
+ el.addEventListener('change',e=>{const v=e.target.value;if(!v||v=='__cur'||(CUR&&CUR.id==v))return;USERACT=true;loadTest(v,true).then(gripLabel)});
+ if(id=='gripPer')for(const ev of ['click','pointerdown','keydown'])el.addEventListener(ev,e=>e.stopPropagation())}
 // 上方選單自動隱藏
 const TB=$('topbar');let tbT=null;
 let tbAt=0;const tbOpen=()=>{clearTimeout(tbT);if(!TB.classList.contains('open'))tbAt=Date.now();TB.classList.add('open');$('grip').setAttribute('aria-expanded','true')};
@@ -1109,7 +1117,7 @@ document.addEventListener('keydown',e=>{if(e.key=='Escape'&&TB.classList.contain
 const HOVER=matchMedia('(hover:hover)').matches;
 const gh=o=>{const e=document.querySelector('#grip .gh');if(e)e.textContent=o?(HOVER?'移開滑鼠即收起 ▴':'點這裡收起 ▴'):(HOVER?'滑鼠移到這裡顯示選單 ▾':'點這裡顯示選單 ▾')};
 new MutationObserver(()=>gh(TB.classList.contains('open'))).observe(TB,{attributes:true,attributeFilter:['class']});
-function gripLabel(){const tab=document.querySelector('#tabs [aria-current]')?.textContent||'',sc=[F.D,F.C,F.S,F.G,F.A].filter(Boolean).join('›')||'全局';$('gripTxt').textContent=`${tab}｜${sc}｜${CUR?CUR.name:srcName}`}
+function gripLabel(){const tab=document.querySelector('#tabs [aria-current]')?.textContent||'',sc=[F.D,F.C,F.S,F.G,F.A].filter(Boolean).join('›')||'全局';$('gripTxt').textContent=`${tab}｜${sc}｜`;fillPer()}
 function autoOn(){if(!document.body.classList.contains('auto')){document.body.classList.add('auto');TB.classList.remove('open')}gripLabel()}
 // 寬表格：上方同步捲軸
 function wireScroll(sc){if(sc.dataset.hb)return;sc.dataset.hb='1';sc.classList.add('tw');
