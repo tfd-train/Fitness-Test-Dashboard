@@ -148,9 +148,10 @@ dialog::backdrop{background:#0008}
 <div id="topbar">
 <div class="tbc">
 <header class="band"><div class="wrap">
-  <div><h1>新式體能測驗　訓練狀況儀表板</h1><p>匯入測驗成績 Excel，依大隊／中隊／分隊檢視及格率、弱項與輔導名單。匯入的成績會自動存入「測驗紀錄」，僅擁有者可讀取。</p></div>
+  <div><h1>新式體能測驗　訓練狀況儀表板</h1><p>開啟時自動從「體能成績管理」載入各期成績，依大隊／中隊／分隊檢視及格率、弱項與輔導名單；也可另行匯入 Excel。</p><p id="frMsg" style="font-size:12pt" aria-live="polite"></p></div>
   <div class="btns">
     <label class="file pri" tabindex="0" id="upl">匯入 Excel／CSV<input type="file" id="fi" accept=".xlsx,.xls,.csv"></label>
+    <button id="frb">從體能成績管理同步</button>
     <button id="demo">載入示範資料</button>
     <label class="file" tabindex="0" id="uplStd">匯入評分標準<input type="file" id="fiStd" accept=".pdf,.xlsx,.xls,.csv"></label>
     <button id="histb">測驗紀錄</button>
@@ -423,7 +424,7 @@ dialog::backdrop{background:#0008}
   <div class="dh"><h2>測驗紀錄</h2><div class="btns"><button id="histClose">關閉</button></div></div>
   <div class="db">
     <p class="note" id="histMsg"></p>
-    <p class="note">每次匯入成績檔都會自動存成一筆紀錄，並依名稱中的年度與上／下半年由新到舊排列，開啟時自動以最新一筆為目前資料。可修改名稱（例如「114年度」「115年上半年」），點「載入」切換為目前資料，或刪除。紀錄存放在這個網頁裡，僅擁有者可讀取。</p>
+    <p class="note">標示「體能成績管理」的各期成績為開啟時自動同步，不需匯入，也無法在此修改或刪除（請至體能成績管理系統修正）。每次匯入成績檔都會自動存成一筆紀錄，並依名稱中的年度與上／下半年由新到舊排列，開啟時自動以最新一筆為目前資料。可修改名稱（例如「114年度」「115年上半年」），點「載入」切換為目前資料，或刪除。紀錄存放在這個網頁裡，僅擁有者可讀取。</p>
     <div class="scroll"><table id="histTbl"></table></div>
   </div>
 </dialog>
@@ -603,12 +604,13 @@ function build(rows,opt){
  RAW=rows.map(r=>{const u=unitOf(r,m,keys);const o={D:u.D,C:u.C,S:u.S,uSrc:u.uSrc,name:String(r[m.name]??'').trim(),g:String(r[m.g]??'').includes('女')?'女':'男',age:String(r[m.age]??'').trim(),ageN:num(r[m.ageN]),sec:num(r[m.sec]),v:{}};
   if(!o.age&&o.ageN)o.age=o.ageN<30?'20-29':o.ageN<40?'30-39':o.ageN<50?'40-49':'50+';
   for(const it of ITEMS)o.v[it.k]=num(r[m[it.k]]);return o}).filter(o=>o.D||o.C||o.S||o.name);
- const local={S:{},C:{}};learnOrg(RAW,local);const filled=fillUnits(RAW,local);
+ const local=opt&&opt.org?clone(opt.org):{S:{},C:{}};learnOrg(RAW,local);const filled=fillUnits(RAW,local);
  const learned=opt&&opt.demo?0:learnOrg(RAW,ORG);if(learned)orgStore.put(ORG).catch(()=>{});
  const cnt={col:0,parse:0,mix:0,lookup:0};for(const o of RAW)cnt[o.uSrc]=(cnt[o.uSrc]||0)+1;
  for(const o of RAW)delete o.uSrc;
  const bad=RAW.filter(o=>!uOK(o));
  UREP={n:RAW.length,cnt,filled,learned,bad,cols:{D:m.D,C:m.C,S:m.S,U:m.U}};
+ if(opt&&opt.prep)return RAW;
  score();initFilters();render();
  $('src').textContent+=`（單位辨識：${RAW.length-bad.length}/${RAW.length} 筆完整${filled?'，其中 '+filled+' 筆由對照表補齊':''}${bad.length?'，'+bad.length+' 筆待補，請按「單位對照表」':''}）`;
  if(miss.length)$('src').textContent+='（找不到欄位：'+miss.join('、')+'）';
@@ -904,18 +906,18 @@ async function useNewest(msg){if(TESTS.length&&(!CUR||CUR.id!==TESTS[0].id)){awa
 const defName=fn=>{const v=String(fn),m=v.match(/(?<!\d)(1[0-2]\d)(?!\d)/);const h=/下半/.test(v)?'下半年':/上半/.test(v)?'上半年':'';return m?m[1]+'年度'+h:new Date().toLocaleDateString('zh-TW')+' 匯入'};
 function summ(raw){const ps=scoreRows(raw),done=ps.filter(p=>p.st=='及格'||p.st=='不及格');return {n:ps.length,done:done.length,fail:done.filter(p=>p.st=='不及格').length,avg:done.length?+(done.reduce((a,p)=>a+p.tot,0)/done.length).toFixed(1):0}}
 async function autoSave(fn){if(Store.ro){$('src').textContent+='（唯讀檢視：本次匯入只做分析，不會存入測驗紀錄）';return}try{const sm=summ(RAW);const dup=TESTS.find(t=>t.src==fn&&t.n==sm.n);if(dup){CUR=dup;CACHE[dup.id]=RAW;setCurLabel();$('histMsg').textContent='';return}
-  const meta=await Store.save({name:defName(fn),src:fn,...sm},RAW);CUR=meta;CACHE[meta.id]=RAW;TESTS=sortT(await Store.list());if(TESTS[0]&&TESTS[0].id!==meta.id){await useNewest('「'+meta.name+'」已存入測驗紀錄；');$('src').textContent+=' — 剛匯入的「'+meta.name+'」已存檔，因較舊，目前資料改用最新紀錄';return}setCurLabel(' — 已存入測驗紀錄');fillCmpSel();renderHist()}catch(e){$('src').textContent+='（存檔失敗：'+(e.message||e.code||'')+'）'}}
+  const meta=await Store.save({name:defName(fn),src:fn,...sm},RAW);CUR=meta;CACHE[meta.id]=RAW;TESTS=await listAll();if(TESTS[0]&&TESTS[0].id!==meta.id){await useNewest('「'+meta.name+'」已存入測驗紀錄；');$('src').textContent+=' — 剛匯入的「'+meta.name+'」已存檔，因較舊，目前資料改用最新紀錄';return}setCurLabel(' — 已存入測驗紀錄');fillCmpSel();renderHist()}catch(e){$('src').textContent+='（存檔失敗：'+(e.message||e.code||'')+'）'}}
 function setCurLabel(extra){if(CUR)$('src').textContent=`目前資料：${CUR.name}（${CUR.src||''}，${P.length} 筆）${extra||''}`}
-function renderHist(){$('histTbl').innerHTML=TESTS.length?'<thead><tr><th>名稱</th><th>來源檔案</th><th>存檔時間</th><th class="n">人數</th><th class="n">不及格率</th><th class="n">平均分</th><th></th></tr></thead><tbody>'+TESTS.map(t=>`<tr><td>${Store.ro?esc(t.name):`<input data-rn="${esc(t.id)}" value="${esc(t.name)}" aria-label="名稱" style="width:10em;min-height:36px">`}${CUR&&CUR.id==t.id?' <span class="tag t-q">目前</span>':''}</td><td>${esc(t.src||'')}</td><td>${esc(new Date(t.at).toLocaleString('zh-TW',{hour12:false}))}</td><td class="n">${t.n}</td><td class="n">${t.done?f1(pc(t.fail,t.done))+'%':'—'}</td><td class="n">${t.avg}</td><td><div class="btns"><button data-ld="${esc(t.id)}">載入</button>${Store.ro?'':`<button data-dl="${esc(t.id)}">刪除</button>`}</div></td></tr>`).join('')+'</tbody>':'<tbody><tr><td>目前沒有存檔的測驗紀錄，匯入成績檔後會自動存檔。</td></tr></tbody>';
+function renderHist(){$('histTbl').innerHTML=TESTS.length?'<thead><tr><th>名稱</th><th>來源檔案</th><th>存檔時間</th><th class="n">人數</th><th class="n">不及格率</th><th class="n">平均分</th><th></th></tr></thead><tbody>'+TESTS.map(t=>`<tr><td>${Store.ro||t.virt?esc(t.name):`<input data-rn="${esc(t.id)}" value="${esc(t.name)}" aria-label="名稱" style="width:10em;min-height:36px">`}${CUR&&CUR.id==t.id?' <span class="tag t-q">目前</span>':''}</td><td>${esc(t.src||'')}</td><td>${t.virt?'自動同步 ':''}${esc(new Date(t.at).toLocaleString('zh-TW',{hour12:false}))}</td><td class="n">${t.n}</td><td class="n">${t.done?f1(pc(t.fail,t.done))+'%':'—'}</td><td class="n">${t.avg}</td><td><div class="btns"><button data-ld="${esc(t.id)}">載入</button>${Store.ro||t.virt?'':`<button data-dl="${esc(t.id)}">刪除</button>`}</div></td></tr>`).join('')+'</tbody>':'<tbody><tr><td>目前沒有存檔的測驗紀錄，匯入成績檔後會自動存檔。</td></tr></tbody>';
  $('histMsg').textContent=TESTS.length?`共 ${TESTS.length} 筆紀錄。不及格率與平均分為存檔當時的標準計算。`:''}
 async function loadTest(id,quiet){const t=TESTS.find(x=>x.id==id);if(!t)return;$('histMsg').textContent='載入中…';
  try{await orgReady;const raw=CACHE[id]||(CACHE[id]=fixRaw(await Store.load(id)));RAW=raw;CUR=t;srcName=t.name;score();initFilters();render();setCurLabel();fillCmpSel();renderHist();if(!quiet)$('dlgHist').close()}catch(e){$('histMsg').textContent='載入失敗：'+(e.message||e.code)}}
 $('histTbl').addEventListener('click',async e=>{const ld=e.target.closest('[data-ld]'),dl=e.target.closest('[data-dl]');
- if(ld)loadTest(ld.dataset.ld);
+ if(ld){USERACT=true;loadTest(ld.dataset.ld)}
  if(dl){if(dl.dataset.sure!='1'){dl.dataset.sure='1';dl.textContent='確定刪除？';dl.classList.add('pri');setTimeout(()=>{if(dl.isConnected){dl.dataset.sure='';dl.textContent='刪除';dl.classList.remove('pri')}},4000);return}
-  const id=dl.dataset.dl,t=TESTS.find(x=>x.id==id);dl.disabled=true;try{await Store.del(id,t?.chunks);delete CACHE[id];TESTS=sortT(await Store.list());if(CUR&&CUR.id==id){CUR=null;$('src').textContent='資料來源：'+srcName+'（此筆紀錄已刪除）';await useNewest('')}renderHist();fillCmpSel();if(RAW.length)cmp();$('histMsg').textContent='已刪除「'+(t?.name||'')+'」。'}catch(err){$('histMsg').textContent='刪除失敗：'+(err.message||err.code);dl.disabled=false}}});
+  const id=dl.dataset.dl,t=TESTS.find(x=>x.id==id);dl.disabled=true;try{await Store.del(id,t?.chunks);delete CACHE[id];TESTS=await listAll();if(CUR&&CUR.id==id){CUR=null;$('src').textContent='資料來源：'+srcName+'（此筆紀錄已刪除）';await useNewest('')}renderHist();fillCmpSel();if(RAW.length)cmp();$('histMsg').textContent='已刪除「'+(t?.name||'')+'」。'}catch(err){$('histMsg').textContent='刪除失敗：'+(err.message||err.code);dl.disabled=false}}});
 $('histTbl').addEventListener('change',async e=>{const i=e.target.closest('[data-rn]');if(!i)return;const v=i.value.trim();if(!v)return;try{await Store.rename(i.dataset.rn,v);const t=TESTS.find(x=>x.id==i.dataset.rn);if(t)t.name=v;if(CUR&&CUR.id==t?.id){CUR.name=v;srcName=v;setCurLabel()}sortT(TESTS);if(await useNewest('已改名為「'+v+'」；')){renderHist();return}fillCmpSel();renderHist();if(RAW.length)cmp();$('histMsg').textContent='已改名為「'+v+'」。'}catch(err){$('histMsg').textContent='改名失敗：'+(err.message||err.code)}});
-$('histb').onclick=async()=>{$('dlgHist').showModal();$('histMsg').textContent='讀取中…';try{TESTS=sortT(await Store.list())}catch(e){}renderHist()};$('histClose').onclick=()=>$('dlgHist').close();
+$('histb').onclick=async()=>{$('dlgHist').showModal();$('histMsg').textContent='讀取中…';try{TESTS=await listAll()}catch(e){}renderHist()};$('histClose').onclick=()=>$('dlgHist').close();
 // 年度比較
 let LASTCUR=null;
 function fillCmpSel(){const sp=$('cmpSel'),sc=$('cmpCur'),pv=sp.value,cv=sc.value;
@@ -977,7 +979,73 @@ function cmpCopy(){const h=['大隊','中隊','分隊','姓名','年齡層','前
  navigator.clipboard.writeText(L.join('\n')).then(()=>$('cmpMsg').textContent=`已複製 ${CMPL.length} 筆。`,()=>$('cmpMsg').textContent='瀏覽器不允許複製。')}
 $('cmpSel').onchange=cmp;$('cmpCur').onchange=cmp;$('cmpSwap').onclick=()=>{const a=$('cmpSel').value,b=$('cmpCur').value;if(!a||!b||b=='__cur')return;$('cmpSel').value=b;$('cmpCur').value=a;cmp()};$('cmpName').addEventListener('change',cmpOne);$('cmpName').addEventListener('keydown',e=>{if(e.key=='Enter'){e.preventDefault();cmpOne()}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-cn]');if(!b)return;const p=CMPA[+b.dataset.cn];if(p)openCard([p],0)});
-(async()=>{try{TESTS=sortT(await Store.list())}catch(e){TESTS=[]}fillCmpSel();if(TESTS.length&&!RAW.length)loadTest(TESTS[0].id,true)})();
+// ===== 串接：體能成績管理（Fitness-Record）=====
+// 成績來源清單與單位表直接讀取體能成績管理系統的設定檔，該系統新增期別時本儀表板會自動跟上；讀不到時改用下方備援清單。
+const FR={path:'react-migration/src/',tests:[],busy:false};
+const FR_FALLBACK=[
+ {year:'114',semester:'上半年',url:'https://docs.google.com/spreadsheets/d/1ucakvTbpyRp0Ve8CwN6bVwm_UaDpCBVs/edit#gid=107418610',sheet:'114上半年'},
+ {year:'114',semester:'下半年',url:'https://docs.google.com/spreadsheets/d/1ucakvTbpyRp0Ve8CwN6bVwm_UaDpCBVs/edit#gid=107418610',sheet:'114下半年'},
+ {year:'115',semester:'上半年',url:'https://docs.google.com/spreadsheets/d/1RotBgFjVbuofJxGGOUTmAynNJOU6cix7/edit#gid=266574049',sheet:''}];
+let USERACT=false;
+const frMsg=t=>{$('frMsg').textContent=t};
+async function listAll(){let s=[];try{s=await Store.list()}catch(e){}return sortT([...FR.tests,...s])}
+// 先走 GitHub API（即時）；受限流或被擋時改走 jsDelivr（最多延遲約 12 小時）。raw.githubusercontent.com 在部分內網被封鎖，故不使用。
+async function frText(p){const urls=[[`https://api.github.com/repos/tfd-train/Fitness-Record/contents/${FR.path}${p}?ref=main`,{headers:{Accept:'application/vnd.github.raw'},cache:'no-store'}],[`https://cdn.jsdelivr.net/gh/tfd-train/Fitness-Record@main/${FR.path}${p}`,{}]];
+ let err;for(const [u,o] of urls){try{const r=await fetch(u,o);if(r.ok)return await r.text();err=new Error('HTTP '+r.status)}catch(e){err=e}}throw err}
+function frParseSources(js){const body=(js.match(/SHEET_SOURCES\s*=\s*\[([\s\S]*?)\n\s*\];/)||[])[1]||'';const out=[];
+ for(const line of body.split('\n')){const l=line.trim();if(!l||l.startsWith('//'))continue;const g=k=>(l.match(new RegExp(k+"\\s*:\\s*['\"]([^'\"]*)['\"]"))||[])[1]||'';const url=g('url');if(url)out.push({year:g('year'),semester:g('semester'),url,sheet:g('sheet')})}
+ return out}
+function frParseUnits(js){const m=js.match(/UNIT_MAP\s*=\s*(\{[\s\S]*?\n\s*\});/);if(!m)return null;
+ try{return JSON.parse(m[1].replace(/\/\/.*$/gm,'').replace(/'/g,'"').replace(/,(\s*[}\]])/g,'$1'))}catch(e){return null}}
+function frOrg(U){const T={S:{},C:{}},idx={};if(!U)return {T,idx};
+ for(const D in U)for(const C in U[D]){if(C!=='大隊本部')T.C[cKey(C)]=D;for(const u of U[D][C]){idx[u]={D,C};if(/分隊$/.test(u))T.S[sKey(u)]={D,C}}}
+ return {T,idx}}
+// 體能成績管理的「單位」欄：分隊名、中隊名（中隊部人員）或「大隊本部」
+function frUnit(b,c,u,idx){b=String(b??'').trim();c=String(c??'').trim();u=String(u??'').trim();
+ if(!u||u==='大隊本部'||/^第.+大隊$/.test(u)||c==='大隊本部')return {D:b||(/大隊$/.test(u)?u:''),C:'',S:'大隊部'};
+ const h=idx[u],D=b||h?.D||'',C=(c&&c!=='大隊本部'?c:'')||h?.C||'';
+ if(/中隊$/.test(u))return {D,C:C||u,S:'中隊部'};
+ return {D,C,S:u}}
+function frRows(csv,src,idx){const wb=XLSX.read(csv,{type:'string',raw:true});const A=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false});
+ const hi=A.slice(0,15).findIndex(r=>(r||[]).some(c=>String(c).replace(/\s/g,'').includes('姓名')));if(hi<0)throw new Error('找不到「姓名」欄');
+ const H=A[hi].map(h=>String(h??'').trim()),col=t=>H.findIndex(h=>t(h.replace(/\s/g,'')));
+ const iP=col(h=>h.includes('期別')),iB=col(h=>h.includes('大隊')),iC=col(h=>h.includes('中隊')),iU=col(h=>h.includes('分隊')||h==='單位'),iN=col(h=>h.includes('姓名'));
+ const G={};
+ for(let i=hi+1;i<A.length;i++){const r=A[i]||[],name=String(r[iN]??'').trim();if(!name||name==='姓名'||name.startsWith('【')||name.startsWith('範例'))continue;
+  let y=src.year,s=src.semester;if(iP>=0){const p=String(r[iP]??'').replace(/\s/g,''),yy=p.match(/(\d{3})/)?.[1],ss=p.includes('下')?'下半年':p.includes('上')?'上半年':'';if(yy&&ss){y=yy;s=ss}}
+  if(!y||!s)continue;
+  const o={};H.forEach((h,j)=>{if(h&&![iP,iB,iC,iU].includes(j))o[h]=r[j]});
+  for(const h in o){const v=String(o[h]??'').trim(),mm=v.match(/^(\d{1,2})[:：'′](\d{1,2})["″]?$/);o[h]=mm?+mm[1]*60+ +mm[2]:v===''?null:v}
+  const u=frUnit(iB>=0?r[iB]:'',iC>=0?r[iC]:'',iU>=0?r[iU]:'',idx);o['大隊']=u.D;o['中隊']=u.C;o['分隊']=u.S;
+  (G[y+'|'+s]??=new Map()).set(name+'|'+u.S,o)}
+ const out={};for(const k in G)out[k]=[...G[k].values()];return out}
+async function frFetch(src){const id=String(src.url).match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)?.[1],gid=String(src.url).match(/[#&?]gid=(\d+)/)?.[1];
+ if(!id)throw new Error('試算表網址無法辨識');const q=new URLSearchParams({tqx:'out:csv',headers:'1'});if(src.sheet)q.set('sheet',src.sheet);else if(gid)q.set('gid',gid);
+ const r=await fetch(`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?${q}`);if(!r.ok)throw new Error('讀不到試算表（HTTP '+r.status+'）');
+ const t=await r.text();if(/^\s*</.test(t))throw new Error('讀不到試算表，請確認共用設定為「知道連結的任何人可檢視」');return t}
+async function frSync(){if(FR.busy)return;FR.busy=true;$('frb').disabled=true;frMsg('正在從「體能成績管理」讀取成績…');
+ try{if(!window.XLSX)throw new Error('Excel 解析元件載入失敗，請檢查網路後重新整理');
+  let srcs=[],U=null;try{srcs=frParseSources(await frText('config/dataSources.js'))}catch(e){}if(!srcs.length)srcs=FR_FALLBACK;
+  try{U=frParseUnits(await frText('lib/legacyTables.js'))}catch(e){}
+  const {T,idx}=frOrg(U);await orgReady;
+  const res=await Promise.allSettled(srcs.map(async s=>frRows(await frFetch(s),s,idx)));
+  const all={},errs=[];
+  res.forEach((r,i)=>{if(r.status==='fulfilled'){for(const k in r.value){const m=new Map((all[k]||[]).map(o=>[o['姓名']+'|'+o['分隊'],o]));for(const o of r.value[k])m.set(o['姓名']+'|'+o['分隊'],o);all[k]=[...m.values()]}}
+   else errs.push(srcs[i].year+'年'+srcs[i].semester+'：'+(r.reason?.message||r.reason))});
+  const keep=[RAW,UREP,P],at=new Date().toISOString(),tests=[];
+  for(const k in all){const [y,s]=k.split('|'),raw=build(all[k],{prep:true,org:T});if(!raw||!raw.length)continue;const id='fr:'+k;CACHE[id]=raw;tests.push({id,name:y+'年'+s,src:'體能成績管理',virt:true,at,...summ(raw)})}
+  [RAW,UREP,P]=keep;
+  if(!tests.length)throw new Error(errs.join('；')||'沒有讀到任何成績');
+  FR.tests=tests;TESTS=await listAll();
+  if(!USERACT||!RAW.length)await loadTest(TESTS[0].id,true);
+  else if(CUR&&CUR.virt)await loadTest(TESTS.some(t=>t.id==CUR.id)?CUR.id:TESTS[0].id,true);
+  fillCmpSel();renderHist();
+  frMsg(`已從「體能成績管理」同步 ${tests.length} 期成績（${sortT(tests.slice()).map(t=>t.name).join('、')}），${new Date().toLocaleTimeString('zh-TW',{hour12:false})} 更新。`+(errs.length?'部分來源讀取失敗：'+errs.join('；'):''))}
+ catch(e){frMsg('無法從「體能成績管理」同步：'+(e.message||e)+'。仍可匯入 Excel 或使用已存的測驗紀錄。')}
+ finally{FR.busy=false;$('frb').disabled=false}}
+$('frb').onclick=()=>{USERACT=false;frSync()};
+(async()=>{try{TESTS=await listAll()}catch(e){TESTS=[]}fillCmpSel();if(TESTS.length&&!RAW.length)loadTest(TESTS[0].id,true)})();
+frSync();
 // 上方選單自動隱藏
 const TB=$('topbar');let tbT=null;
 let tbAt=0;const tbOpen=()=>{clearTimeout(tbT);if(!TB.classList.contains('open'))tbAt=Date.now();TB.classList.add('open');$('grip').setAttribute('aria-expanded','true')};
@@ -1253,7 +1321,7 @@ $('lt').onchange=list;$('q').oninput=list;
 $('copy').onclick=async()=>{const h=['大隊','中隊','分隊','姓名','性別','年齡層','總分','狀態','單項不及格'];const nm=k=>ITEMS.find(i=>i.k==k).n;
  const txt=[h.join('\t'),...LIST.map(p=>[p.D,p.C,p.S,p.name,p.g,p.age,p.tot,p.st,p.zero.map(nm).join('、')].join('\t'))].join('\n');
  try{await navigator.clipboard.writeText(txt);$('copied').textContent=`已複製 ${LIST.length} 筆，可直接貼到 Excel。`}catch(e){$('copied').textContent='瀏覽器不允許複製，請改用篩選後手動選取表格。'}};
-function readFile(f){if(!f)return;if(!window.XLSX){alert0('Excel 解析元件載入失敗，請檢查網路後重新整理。');return}
+function readFile(f){if(!f)return;USERACT=true;if(!window.XLSX){alert0('Excel 解析元件載入失敗，請檢查網路後重新整理。');return}
  const r=new FileReader();r.onload=async e=>{try{const wb=XLSX.read(e.target.result,{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];srcName=f.name;CUR=null;await orgReady;build(XLSX.utils.sheet_to_json(ws,{defval:null}));if(RAW.length){if(UREP&&UREP.bad.length)openOrg(()=>autoSave(f.name));else autoSave(f.name)}}catch(err){alert0('檔案讀取失敗：'+err.message)}};r.readAsArrayBuffer(f)}
 const alert0=m=>{$('empty').classList.remove('hide');$('empty').querySelector('.note').textContent=m};
 $('fi').onchange=e=>readFile(e.target.files[0]);
@@ -1261,7 +1329,7 @@ $('upl').onkeydown=e=>{if(e.key=='Enter'||e.key==' '){e.preventDefault();$('fi')
 document.addEventListener('dragover',e=>{e.preventDefault();$('empty').classList.add('drag')});
 document.addEventListener('drop',e=>{e.preventDefault();$('empty').classList.remove('drag');const f=e.dataTransfer.files[0];if(f&&/\.pdf$/i.test(f.name))readStd(f);else readFile(f)});
 // demo
-$('demo').onclick=()=>{let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;const nr=(m,s)=>m+s*(rnd()+rnd()+rnd()-1.5)*1.4;
+$('demo').onclick=()=>{USERACT=true;let sd=7;const rnd=()=>(sd=(sd*16807)%2147483647)/2147483647;const nr=(m,s)=>m+s*(rnd()+rnd()+rnd()-1.5)*1.4;
  const U={'第一大隊':{'中正中隊':['中正','永昌','南門'],'萬華中隊':['龍山','華江','西園']},'第二大隊':{'大安中隊':['大安','和平','復興'],'文山中隊':['木柵','萬芳','景美']},'第三大隊':{'中山中隊':['中山','長安','建成'],'內湖中隊':['內湖','東湖','港墘']},'第四大隊':{'士林中隊':['士林','社子','天母'],'北投中隊':['北投','石牌','關渡']}};
  const rows=[];let i=0;for(const D in U)for(const C in U[D])for(const S of U[D][C]){const n=18+Math.floor(rnd()*10),off=nr(0,6);for(let j=0;j<n;j++){const f=rnd()<.07,age=Math.round(nr(39,11)),ab=Math.max(0,age-30)*.5-off;
   rows.push({'大隊':D,'中隊':C,'分隊':S+'分隊','姓名':'示範人員'+String(++i).padStart(3,'0'),'性別':f?'女':'男','年齡':age,'年齡層':age<30?'20-29':age<40?'30-39':age<50?'40-49':'50+',
