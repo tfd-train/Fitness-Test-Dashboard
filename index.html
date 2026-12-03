@@ -462,7 +462,7 @@ dialog::backdrop{background:#0008}
     <h2 id="gateT">體能測驗儀表板</h2>
     <p id="gateMsg">驗證中…</p>
     <form id="gateF" class="hide" autocomplete="off">
-      <input id="gatePw" type="password" placeholder="請輸入通關密碼" aria-label="通關密碼">
+      <input id="gatePw" type="password" placeholder="請輸入通關密碼" aria-label="通關密碼" autocomplete="off" data-lpignore="true">
       <button class="pri" type="submit">進入</button>
     </form>
     <p id="gateErr" class="gerr"></p>
@@ -1174,16 +1174,16 @@ async function gateInit(){document.body.style.overflow='hidden';
 let gateFail=0,gateWait=0;
 // 通關密碼（資料閘道）：密碼由 Google Apps Script 核對，正確才回傳成績
 const GATE_TXT='請輸入通關密碼以讀取體能測驗成績。';
-async function gateApi(){let pw='';try{pw=sessionStorage.getItem('fitPw')||''}catch(e){}
- if(pw){API.pw=pw;try{await apiCall({action:'login'});gateApiOk();return}catch(e){API.pw='';try{sessionStorage.removeItem('fitPw')}catch(_){}}}
+// 通關密碼只放在記憶體：重新整理、關閉分頁或重開網頁都必須重新登入，不在本機留下任何紀錄
+async function gateApi(){try{sessionStorage.removeItem('fitPw')}catch(e){}
  $('gateMsg').textContent=GATE_TXT;$('gateF').classList.remove('hide');setTimeout(()=>$('gatePw').focus(),50)}
 function gateApiOk(){gateOpen();$('logoutb').classList.remove('hide');frSync()}
 async function gateApiSubmit(){const pw=$('gatePw').value;if(!pw)return;const btn=$('gateF').querySelector('button');
  $('gateErr').textContent='';$('gateMsg').textContent='驗證中…';if(btn)btn.disabled=true;API.pw=pw;
- try{await apiCall({action:'login'});try{sessionStorage.setItem('fitPw',pw)}catch(e){}$('gatePw').value='';gateApiOk()}
+ try{await apiCall({action:'login'});$('gatePw').value='';gateApiOk()}
  catch(e){API.pw='';$('gatePw').value='';$('gateMsg').textContent=GATE_TXT;$('gateErr').textContent=e.code=='badpw'?'通關密碼錯誤，請再試一次。':e.code=='locked'||e.code=='nopw'?e.message:'無法連線驗證：'+(e.message||e);$('gatePw').focus()}
  finally{if(btn)btn.disabled=false}}
-function apiLogout(msg){try{sessionStorage.removeItem('fitPw')}catch(e){}API.pw='';
+function apiLogout(msg){API.pw='';
  if(msg){$('gate').classList.remove('hide');document.body.style.overflow='hidden';$('gateMsg').textContent=GATE_TXT;$('gateErr').textContent=msg;$('gateF').classList.remove('hide');$('gatePw').focus()}else location.reload()}
 $('gateF').onsubmit=async e=>{e.preventDefault();if(!window.claude&&DATA_API)return gateApiSubmit();if(Date.now()<gateWait){$('gateErr').textContent=`錯誤次數過多，請 ${Math.ceil((gateWait-Date.now())/1000)} 秒後再試。`;return}
  const h=await sha(Gate.cfg.salt+$('gatePw').value);
