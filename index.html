@@ -142,9 +142,33 @@ dialog::backdrop{background:#0008}
 @media(max-width:860px){.hero,.grid2,.recs{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){table{font-size:14pt}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.bar{grid-template-columns:5.5em minmax(0,1fr) auto;font-size:14pt}.sg{grid-template-columns:minmax(0,1fr)}.src{margin:0}}
 @media(prefers-reduced-motion:no-preference){.bar .t i,.hist i{transition:width .5s,height .5s}}
+/* 待更正便條 */
+#fixNote{position:fixed;right:16px;bottom:16px;z-index:40;width:min(460px,calc(100vw - 32px));max-height:min(70vh,640px);display:flex;flex-direction:column;background:#fff6b3;color:#2b2414;border:1px solid #e3cf5a;border-top:10px solid #f2d33a;border-radius:4px 4px 10px 10px;box-shadow:0 10px 28px #0005;font-size:12.5pt;line-height:1.5}
+#fixNote.hide{display:none}
+#fixNote .fh{display:flex;align-items:center;gap:8px;padding:10px 12px 6px;border-bottom:1px dashed #d8c24e}
+#fixNote .fh b{font-size:14pt;flex:1}
+#fixNote button,#fixNote a.fb{font-size:11.5pt;min-height:34px;padding:4px 10px;border-radius:6px;border:1px solid #c9b445;background:#fffbe0;color:#2b2414;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+#fixNote .fbody{overflow-y:auto;padding:6px 12px 10px;overscroll-behavior:contain}
+#fixNote .fp{margin:10px 0 4px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#fixNote .fp .yr{background:#c8102e;color:#fff;font-weight:700;border-radius:4px;padding:1px 8px}
+#fixNote ol{margin:0;padding-left:1.4em}
+#fixNote li{margin:4px 0}
+#fixNote .fv{background:#ffe08a;border-radius:3px;padding:0 4px;font-weight:700}
+#fixNote .fz{color:#8a5a00}
+#fixNote .ft{font-size:11pt;color:#5b5030;padding:6px 12px 10px;border-top:1px dashed #d8c24e}
+#fixTab{position:fixed;right:16px;bottom:16px;z-index:40;background:#f2d33a;color:#2b2414;border:1px solid #c9b445;font-weight:700;box-shadow:0 6px 16px #0004}
+#fixTab.hide{display:none}
+@media print{#fixNote,#fixTab{display:none}}
 </style>
 </head>
 <body>
+<div id="fixNote" class="hide" role="dialog" aria-labelledby="fixTitle">
+  <div class="fh"><b id="fixTitle">📌 成績待更正</b><button id="fixCopy" type="button">複製清單</button><button id="fixMin" type="button" aria-label="收合便條">收合</button></div>
+  <div class="fbody" id="fixBody"></div>
+  <div class="ft">以下是「體能成績管理」試算表中的異常數值。儀表板已將它們判為「待查」不計分，但體能成績管理仍會照常給分。請到對應期別的試算表更正後，按「從體能成績管理同步」重新檢查。</div>
+</div>
+<button id="fixTab" class="hide" type="button"></button>
+
 <div id="topbar">
 <div class="tbc">
 <header class="band"><div class="wrap">
@@ -625,6 +649,7 @@ function scoreRows(RAWS){
   for(const it of ITEMS){let v=o.v[it.k];
    if(it.k=='hang'&&G.hangSec&&!(v>=1)&&o.sec!==null){const x=pts(G.hangSec,o.sec);s.hang=x;tot+=x;if(x<ITH('hang'))zero.push('hang');continue}
    if(v===null){if(MF){s[it.k]=0;zero.push(it.k);miss.push(it.k)}else blank.push(it.k);continue}
+   if(it.low&&v>=9999){s[it.k]=0;zero.push(it.k);continue} // 99999 等為「未完成」代碼，比照體能成績管理給 0 分
    if(v<it.lim[0]||v>it.lim[1]){bad.push(it.k);continue}
    const x=pts(G[it.k],v,it.low);s[it.k]=x;tot+=x;if(x<ITH(it.k))zero.push(it.k)}
   const st=bad.length?'待查':blank.length?'未完測':(tot>=PASS(o)&&!(RULE.strict&&zero.length))?'及格':'不及格';
@@ -981,7 +1006,7 @@ $('cmpSel').onchange=cmp;$('cmpCur').onchange=cmp;$('cmpSwap').onclick=()=>{cons
 document.addEventListener('click',e=>{const b=e.target.closest('[data-cn]');if(!b)return;const p=CMPA[+b.dataset.cn];if(p)openCard([p],0)});
 // ===== 串接：體能成績管理（Fitness-Record）=====
 // 成績來源清單與單位表直接讀取體能成績管理系統的設定檔，該系統新增期別時本儀表板會自動跟上；讀不到時改用下方備援清單。
-const FR={path:'react-migration/src/',tests:[],busy:false};
+const FR={path:'react-migration/src/',tests:[],busy:false,src:{}};
 const FR_FALLBACK=[
  {year:'114',semester:'上半年',url:'https://docs.google.com/spreadsheets/d/1ucakvTbpyRp0Ve8CwN6bVwm_UaDpCBVs/edit#gid=107418610',sheet:'114上半年'},
  {year:'114',semester:'下半年',url:'https://docs.google.com/spreadsheets/d/1ucakvTbpyRp0Ve8CwN6bVwm_UaDpCBVs/edit#gid=107418610',sheet:'114下半年'},
@@ -1030,7 +1055,7 @@ async function frSync(){if(FR.busy)return;FR.busy=true;$('frb').disabled=true;fr
   const {T,idx}=frOrg(U);await orgReady;
   const res=await Promise.allSettled(srcs.map(async s=>frRows(await frFetch(s),s,idx)));
   const all={},errs=[];
-  res.forEach((r,i)=>{if(r.status==='fulfilled'){for(const k in r.value){const m=new Map((all[k]||[]).map(o=>[o['姓名']+'|'+o['分隊'],o]));for(const o of r.value[k])m.set(o['姓名']+'|'+o['分隊'],o);all[k]=[...m.values()]}}
+  res.forEach((r,i)=>{if(r.status==='fulfilled'){for(const k in r.value){FR.src[k]=srcs[i];const m=new Map((all[k]||[]).map(o=>[o['姓名']+'|'+o['分隊'],o]));for(const o of r.value[k])m.set(o['姓名']+'|'+o['分隊'],o);all[k]=[...m.values()]}}
    else errs.push(srcs[i].year+'年'+srcs[i].semester+'：'+(r.reason?.message||r.reason))});
   const keep=[RAW,UREP,P],at=new Date().toISOString(),tests=[];
   for(const k in all){const [y,s]=k.split('|'),raw=build(all[k],{prep:true,org:T});if(!raw||!raw.length)continue;const id='fr:'+k;CACHE[id]=raw;tests.push({id,name:y+'年'+s,src:'體能成績管理',virt:true,at,...summ(raw)})}
@@ -1040,11 +1065,35 @@ async function frSync(){if(FR.busy)return;FR.busy=true;$('frb').disabled=true;fr
   if(!USERACT||!RAW.length)await loadTest(TESTS[0].id,true);
   else if(CUR&&CUR.virt)await loadTest(TESTS.some(t=>t.id==CUR.id)?CUR.id:TESTS[0].id,true);
   fillCmpSel();renderHist();
+  fixNote();
   frMsg(`已從「體能成績管理」同步 ${tests.length} 期成績（${sortT(tests.slice()).map(t=>t.name).join('、')}），${new Date().toLocaleTimeString('zh-TW',{hour12:false})} 更新。`+(errs.length?'部分來源讀取失敗：'+errs.join('；'):''))}
  catch(e){frMsg('無法從「體能成績管理」同步：'+(e.message||e)+'。仍可匯入 Excel 或使用已存的測驗紀錄。')}
  finally{FR.busy=false;$('frb').disabled=false}}
 $('frb').onclick=()=>{USERACT=false;frSync()};
 (async()=>{try{TESTS=await listAll()}catch(e){TESTS=[]}fillCmpSel();if(TESTS.length&&!RAW.length)loadTest(TESTS[0].id,true)})();
+// ===== 待更正便條：列出同步資料中的異常數值 =====
+function fixIssues(){const L=[];
+ for(const t of sortT(FR.tests.slice())){const raw=CACHE[t.id];if(!raw)continue;
+  for(const p of scoreRows(raw)){const ks=new Set(p.bad||[]);if(p.v.run===0)ks.add('run');
+   for(const k of ks){const it=ITEMS.find(i=>i.k==k),v=p.v[k];L.push({t,p,it,v,zero:k=='run'&&v===0})}}}
+ return L}
+const fixLine=x=>{const u=[x.p.D,x.p.C,x.p.S].filter(Boolean).join(' ');
+ return x.zero?`${esc(u)}｜<b>${esc(x.p.name)}</b>｜1500公尺登錄 <span class="fv">0 秒</span> <span class="fz">→ 若為缺考請改為空白（體能成績管理會誤給 20 分）</span>`
+  :`${esc(u)}｜<b>${esc(x.p.name)}</b>｜${x.it.n}登錄 <span class="fv">${esc(x.v)} ${x.it.u}</span> <span class="fz">→ 超出合理範圍 ${x.it.lim[0]}–${x.it.lim[1]} ${x.it.u}，疑似登打錯誤</span>`};
+let FIX=[];
+function fixNote(){FIX=fixIssues();const note=$('fixNote'),tab=$('fixTab');
+ if(!FIX.length){note.classList.add('hide');tab.classList.add('hide');return}
+ const by={};for(const x of FIX)(by[x.t.id]??=[]).push(x);
+ $('fixBody').innerHTML=`<p style="margin:6px 0">共 <b>${FIX.length}</b> 筆，分布於 ${Object.keys(by).length} 個期別：</p>`+Object.values(by).map(g=>{const t=g[0].t,src=FR.src[t.id.slice(3)]||{};
+  return `<div class="fp"><span class="yr">${esc(t.name)}</span><span>${g.length} 筆</span>${src.url?`<a class="fb" href="${esc(src.url)}" target="_blank" rel="noopener">開啟試算表${src.sheet?'（分頁：'+esc(src.sheet)+'）':''} ↗</a>`:''}</div><ol>${g.map(x=>'<li>'+fixLine(x)+'</li>').join('')}</ol>`}).join('');
+ tab.textContent=`📌 成績待更正 ${FIX.length} 筆`;
+ const sig=FIX.map(x=>x.t.id+x.p.name+x.it.k+x.v).join('|');let min=false;try{min=localStorage.getItem('fitFixMin')===sig}catch(e){}
+ note.classList.toggle('hide',min);tab.classList.toggle('hide',!min);note.dataset.sig=sig}
+$('fixMin').onclick=()=>{$('fixNote').classList.add('hide');$('fixTab').classList.remove('hide');try{localStorage.setItem('fitFixMin',$('fixNote').dataset.sig||'')}catch(e){}};
+$('fixTab').onclick=()=>{$('fixNote').classList.remove('hide');$('fixTab').classList.add('hide');try{localStorage.removeItem('fitFixMin')}catch(e){}};
+$('fixCopy').onclick=()=>{const h=['期別','大隊','中隊','分隊','姓名','項目','登錄數值','單位','問題'];
+ const TB='\t',NL='\n',T=[h.join(TB),...FIX.map(x=>[x.t.name,x.p.D,x.p.C,x.p.S,x.p.name,x.it.n,x.v,x.it.u,x.zero?'0 秒，若為缺考請改為空白':'超出合理範圍 '+x.it.lim[0]+'–'+x.it.lim[1]].join(TB))].join(NL);
+ navigator.clipboard.writeText(T).then(()=>{$('fixCopy').textContent='已複製';setTimeout(()=>$('fixCopy').textContent='複製清單',1500)},()=>{$('fixCopy').textContent='無法複製'})};
 frSync();
 // 上方選單自動隱藏
 const TB=$('topbar');let tbT=null;
