@@ -1009,7 +1009,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-cn]');if(!
 // ===== 串接：體能成績管理（Fitness-Record）=====
 // 成績來源清單與單位表直接讀取體能成績管理系統的設定檔，該系統新增期別時本儀表板會自動跟上；讀不到時改用下方備援清單。
 // ★ 資料閘道網址（Google Apps Script 網頁應用程式 /exec）。填入後，儀表板須輸入通關密碼才會讀取成績；留空則直接讀取公開試算表。
-const DATA_API='';
+const DATA_API='https://script.google.com/macros/s/AKfycbycsXBrzji1Ejf166QzEz3DcO8OPGn88JPW8KbGCUC_Tp6Gow2q6MJwYYDgxQViZn4CXw/exec';
 const API={pw:''};
 async function apiCall(body){const r=await fetch(DATA_API,{method:'POST',body:JSON.stringify({...body,pw:API.pw})});
  let j;try{j=await r.json()}catch(e){throw new Error('資料閘道回應異常（HTTP '+r.status+'）')}
