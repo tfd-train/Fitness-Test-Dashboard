@@ -558,7 +558,7 @@ if(!Array.isArray(RULE.unit))RULE.unit=[];
 setTimeout(()=>{try{for(const u of RULE.unit){u.D=normD(u.D);if(u.C)u.C=normC(u.C);if(u.S)u.S=normS(u.S)}}catch(e){}},0);
 const unitRule=p=>{if(!p||!RULE.unit.length)return null;let best=null,bs=-1;for(const u of RULE.unit){if(u.pass==null||u.D!==p.D)continue;if(u.C&&u.C!==p.C)continue;if(u.S&&u.S!==p.S)continue;const sc=(u.C?1:0)+(u.S?2:0);if(sc>bs){bs=sc;best=u}}return best};
 const PASS=p=>{const u=unitRule(p);return u?u.pass:(RULE.pass??50)}, ITH=k=>RULE.item[k]??1;
-const ruleTxt=()=>`總成績 ${PASS()} 分及格${RULE.pass==null?'（預設）':'（自訂）'}；單項${ITEMS.some(i=>RULE.item[i.k]!=null)?'及格分數為自訂':'得分 0 分為不及格（依規定）'}${RULE.unit.length?'；另有 '+RULE.unit.length+' 個單位自訂總成績及格分數（'+RULE.unit.map(u=>[u.D,u.C,u.S].filter(Boolean).join(' ')+' '+u.pass+' 分').join('、')+'）':''}${RULE.strict?'；任一單項不及格即判總成績不及格':''}`;
+const ruleTxt=()=>`總分達 ${PASS()} 分即及格${RULE.pass==null?'（預設）':'（自訂）'}；單項${ITEMS.some(i=>RULE.item[i.k]!=null)?'未達自訂及格分數':'得 0 分'}者，${RULE.strict?'整體判為不及格':'只計入該項不及格人數，不影響整體及格'}${RULE.unit.length?'；另有 '+RULE.unit.length+' 個單位自訂總成績及格分數（'+RULE.unit.map(u=>[u.D,u.C,u.S].filter(Boolean).join(' ')+' '+u.pass+' 分').join('、')+'）':''}`;
 const grpOf=o=>{if(o.g=='女')return 'F';const n=o.ageN??parseInt(o.age);if(!n)return 'M30';return n<30?'M20':n<40?'M30':n<50?'M40':'M50'};
 function pts(tbl,v,low){for(const [t,s] of parseT(tbl)){if(low?v<=t:v>=t)return s}return 0}
 
@@ -674,7 +674,7 @@ function render(){setTimeout(()=>{try{mailRender()}catch(e){}try{if(location.has
  if(CUR)setCurLabel();else $('src').textContent='資料來源：'+srcName+'，共 '+P.length+' 筆';
  const scope=[F.D,F.C,F.S,F.G,F.A].filter(Boolean).join(' › ')||'全局';
  $('scope').textContent=scope+'｜不及格率（'+ruleTxt()+'）';
- const thr=ITEMS.map(i=>i.n+' '+ITH(i.k)+' 分').join('、');$('itemSub').textContent='得分率＝平均得分÷該項滿分；單項及格得分：'+(ITEMS.some(i=>RULE.item[i.k]!=null)?thr:'依規定，得分 0 分為不及格')+'。';
+ const thr=ITEMS.map(i=>i.n+' '+ITH(i.k)+' 分').join('、');$('itemSub').textContent='得分率＝平均得分÷該項滿分；單項及格得分：'+(ITEMS.some(i=>RULE.item[i.k]!=null)?thr:'該項得 0 分即為該項不及格')+(RULE.strict?'（設定為任一單項不及格即整體不及格）':'（只計入此處人數，不影響整體及格判定）')+'。';
  $('kFail').textContent=f1(S.fr)+'%';
  const ist=itemStats(S.done);const worst=[...ist].sort((a,b)=>a.r-b.r);
  $('headline').textContent=`${S.done.length} 位完測者中 ${S.fail.length} 人不及格，最弱項為${worst[0]?.n||'—'}與${worst[1]?.n||'—'}`;
