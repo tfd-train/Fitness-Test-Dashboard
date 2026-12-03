@@ -176,6 +176,7 @@ dialog::backdrop{background:#0008}
   <div class="btns">
     <label class="file pri" tabindex="0" id="upl">匯入 Excel／CSV<input type="file" id="fi" accept=".xlsx,.xls,.csv"></label>
     <button id="frb">從體能成績管理同步</button>
+    <button id="logoutb" class="hide" type="button">登出</button>
     <button id="demo">載入示範資料</button>
     <label class="file" tabindex="0" id="uplStd">匯入評分標準<input type="file" id="fiStd" accept=".pdf,.xlsx,.xls,.csv"></label>
     <button id="histb">測驗紀錄</button>
@@ -1007,6 +1008,12 @@ $('cmpSel').onchange=cmp;$('cmpCur').onchange=cmp;$('cmpSwap').onclick=()=>{cons
 document.addEventListener('click',e=>{const b=e.target.closest('[data-cn]');if(!b)return;const p=CMPA[+b.dataset.cn];if(p)openCard([p],0)});
 // ===== 串接：體能成績管理（Fitness-Record）=====
 // 成績來源清單與單位表直接讀取體能成績管理系統的設定檔，該系統新增期別時本儀表板會自動跟上；讀不到時改用下方備援清單。
+// ★ 資料閘道網址（Google Apps Script 網頁應用程式 /exec）。填入後，儀表板須輸入通關密碼才會讀取成績；留空則直接讀取公開試算表。
+const DATA_API='';
+const API={pw:''};
+async function apiCall(body){const r=await fetch(DATA_API,{method:'POST',body:JSON.stringify({...body,pw:API.pw})});
+ let j;try{j=await r.json()}catch(e){throw new Error('資料閘道回應異常（HTTP '+r.status+'）')}
+ if(!j.ok){const e=new Error(j.msg||j.error||'驗證失敗');e.code=j.error;throw e}return j}
 const FR={path:'react-migration/src/',tests:[],busy:false,src:{}};
 const FR_FALLBACK=[
  {year:'114',semester:'上半年',url:'https://docs.google.com/spreadsheets/d/1ucakvTbpyRp0Ve8CwN6bVwm_UaDpCBVs/edit#gid=107418610',sheet:'114上半年'},
@@ -1032,7 +1039,7 @@ function frUnit(b,c,u,idx){b=String(b??'').trim();c=String(c??'').trim();u=Strin
  const h=idx[u],D=b||h?.D||'',C=(c&&c!=='大隊本部'?c:'')||h?.C||'';
  if(/中隊$/.test(u))return {D,C:C||u,S:'中隊部'};
  return {D,C,S:u}}
-function frRows(csv,src,idx){const wb=XLSX.read(csv,{type:'string',raw:true});const A=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false});
+function frRows(csv,src,idx){const A=Array.isArray(csv)?csv.map(r=>(r||[]).map(c=>c??'')):(()=>{const wb=XLSX.read(csv,{type:'string',raw:true});return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false})})();
  const hi=A.slice(0,15).findIndex(r=>(r||[]).some(c=>String(c).replace(/\s/g,'').includes('姓名')));if(hi<0)throw new Error('找不到「姓名」欄');
  const H=A[hi].map(h=>String(h??'').trim()),col=t=>H.findIndex(h=>t(h.replace(/\s/g,'')));
  const iP=col(h=>h.includes('期別')),iB=col(h=>h.includes('大隊')),iC=col(h=>h.includes('中隊')),iU=col(h=>h.includes('分隊')||h==='單位'),iN=col(h=>h.includes('姓名'));
@@ -1054,7 +1061,11 @@ async function frSync(){if(FR.busy)return;FR.busy=true;$('frb').disabled=true;fr
   let srcs=[],U=null;try{srcs=frParseSources(await frText('config/dataSources.js'))}catch(e){}if(!srcs.length)srcs=FR_FALLBACK;
   try{U=frParseUnits(await frText('lib/legacyTables.js'))}catch(e){}
   const {T,idx}=frOrg(U);await orgReady;
-  const res=await Promise.allSettled(srcs.map(async s=>frRows(await frFetch(s),s,idx)));
+  let res;
+  if(DATA_API){const ref=x=>({id:String(x.url).match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/)?.[1]||'',gid:String(x.url).match(/[#&?]gid=(\d+)/)?.[1]||'',sheet:x.sheet||''});
+   const j=await apiCall({action:'data',sources:srcs.map(ref)});
+   res=srcs.map((x,i)=>{const r=(j.sheets||[])[i]||{error:'沒有回應'};if(r.error)return {status:'rejected',reason:new Error(r.error)};try{return {status:'fulfilled',value:frRows(r.values,x,idx)}}catch(e){return {status:'rejected',reason:e}}})}
+  else res=await Promise.allSettled(srcs.map(async s=>frRows(await frFetch(s),s,idx)));
   const all={},errs=[];
   res.forEach((r,i)=>{if(r.status==='fulfilled'){for(const k in r.value){FR.src[k]=srcs[i];const m=new Map((all[k]||[]).map(o=>[o['姓名']+'|'+o['分隊'],o]));for(const o of r.value[k])m.set(o['姓名']+'|'+o['分隊'],o);all[k]=[...m.values()]}}
    else errs.push(srcs[i].year+'年'+srcs[i].semester+'：'+(r.reason?.message||r.reason))});
@@ -1068,9 +1079,10 @@ async function frSync(){if(FR.busy)return;FR.busy=true;$('frb').disabled=true;fr
   fillCmpSel();renderHist();
   fixNote();
   frMsg(`已從「體能成績管理」同步 ${tests.length} 期成績（${sortT(tests.slice()).map(t=>t.name).join('、')}），${new Date().toLocaleTimeString('zh-TW',{hour12:false})} 更新。`+(errs.length?'部分來源讀取失敗：'+errs.join('；'):''))}
- catch(e){frMsg('無法從「體能成績管理」同步：'+(e.message||e)+'。仍可匯入 Excel 或使用已存的測驗紀錄。')}
+ catch(e){if(DATA_API&&e.code=='badpw'){apiLogout('通關密碼已變更，請重新輸入。');return}frMsg('無法從「體能成績管理」同步：'+(e.message||e)+'。仍可匯入 Excel 或使用已存的測驗紀錄。')}
  finally{FR.busy=false;$('frb').disabled=false}}
 $('frb').onclick=()=>{USERACT=false;frSync()};
+$('logoutb').onclick=()=>apiLogout();
 (async()=>{try{TESTS=await listAll()}catch(e){TESTS=[]}fillCmpSel();if(TESTS.length&&!RAW.length)loadTest(TESTS[0].id,true)})();
 // ===== 待更正便條：列出同步資料中的異常數值 =====
 function fixIssues(){const L=[];
@@ -1094,7 +1106,7 @@ $('fixTab').onclick=()=>{$('fixNote').classList.remove('hide');$('fixTab').class
 $('fixCopy').onclick=()=>{const h=['期別','大隊','中隊','分隊','姓名','項目','登錄數值','單位','問題'];
  const TB='\t',NL='\n',T=[h.join(TB),...FIX.map(x=>[x.t.name,x.p.D,x.p.C,x.p.S,x.p.name,x.it.n,x.v,x.it.u,'超出合理範圍 '+x.it.lim[0]+'–'+x.it.lim[1]].join(TB))].join(NL);
  navigator.clipboard.writeText(T).then(()=>{$('fixCopy').textContent='已複製';setTimeout(()=>$('fixCopy').textContent='複製清單',1500)},()=>{$('fixCopy').textContent='無法複製'})};
-frSync();
+if(!DATA_API)frSync();
 
 // 期別下拉選單（上方收合列與篩選列）
 function fillPer(){const o=(!CUR&&RAW.length?`<option value="__cur">${esc(srcName)}</option>`:'')+TESTS.map(t=>`<option value="${esc(t.id)}">${esc(t.name)}${t.virt?'':'（匯入）'}</option>`).join('');
@@ -1153,14 +1165,27 @@ async function gateInit(){document.body.style.overflow='hidden';
  if(Store.ro){const b=document.createElement('div');b.className='robar';b.textContent='唯讀檢視：可查看擁有者存的測驗紀錄；自行匯入的資料、通訊錄與抽測紀錄只存在您自己的瀏覽器。';document.body.prepend(b)}
  if(Gate.owner){$('gateb').classList.remove('hide');gateOpen();return}
  if(!window.claude||(!Store.db&&!Gate.user)){ // 本機檔案（非分享頁）
-   if(!window.claude){gateOpen();return}
+   if(!window.claude){if(DATA_API)return gateApi();gateOpen();return}
    $('gateMsg').textContent='請登入 Claude 後再開啟本頁。';return}
  if(Gate.cfg==='err'){$('gateMsg').textContent='無法讀取通關設定，請稍後重新整理。';return}
  if(!Gate.cfg||!Gate.cfg.on||!Gate.cfg.hash){gateOpen();return}
  try{if(sessionStorage.getItem('fitGate')===Gate.cfg.hash){gateOpen();return}}catch(e){}
  $('gateMsg').textContent='本頁已設定通關密碼，請輸入後使用。';$('gateF').classList.remove('hide');setTimeout(()=>$('gatePw').focus(),50)}
 let gateFail=0,gateWait=0;
-$('gateF').onsubmit=async e=>{e.preventDefault();if(Date.now()<gateWait){$('gateErr').textContent=`錯誤次數過多，請 ${Math.ceil((gateWait-Date.now())/1000)} 秒後再試。`;return}
+// 通關密碼（資料閘道）：密碼由 Google Apps Script 核對，正確才回傳成績
+const GATE_TXT='請輸入通關密碼以讀取體能測驗成績。';
+async function gateApi(){let pw='';try{pw=sessionStorage.getItem('fitPw')||''}catch(e){}
+ if(pw){API.pw=pw;try{await apiCall({action:'login'});gateApiOk();return}catch(e){API.pw='';try{sessionStorage.removeItem('fitPw')}catch(_){}}}
+ $('gateMsg').textContent=GATE_TXT;$('gateF').classList.remove('hide');setTimeout(()=>$('gatePw').focus(),50)}
+function gateApiOk(){gateOpen();$('logoutb').classList.remove('hide');frSync()}
+async function gateApiSubmit(){const pw=$('gatePw').value;if(!pw)return;const btn=$('gateF').querySelector('button');
+ $('gateErr').textContent='';$('gateMsg').textContent='驗證中…';if(btn)btn.disabled=true;API.pw=pw;
+ try{await apiCall({action:'login'});try{sessionStorage.setItem('fitPw',pw)}catch(e){}$('gatePw').value='';gateApiOk()}
+ catch(e){API.pw='';$('gatePw').value='';$('gateMsg').textContent=GATE_TXT;$('gateErr').textContent=e.code=='badpw'?'通關密碼錯誤，請再試一次。':e.code=='locked'||e.code=='nopw'?e.message:'無法連線驗證：'+(e.message||e);$('gatePw').focus()}
+ finally{if(btn)btn.disabled=false}}
+function apiLogout(msg){try{sessionStorage.removeItem('fitPw')}catch(e){}API.pw='';
+ if(msg){$('gate').classList.remove('hide');document.body.style.overflow='hidden';$('gateMsg').textContent=GATE_TXT;$('gateErr').textContent=msg;$('gateF').classList.remove('hide');$('gatePw').focus()}else location.reload()}
+$('gateF').onsubmit=async e=>{e.preventDefault();if(!window.claude&&DATA_API)return gateApiSubmit();if(Date.now()<gateWait){$('gateErr').textContent=`錯誤次數過多，請 ${Math.ceil((gateWait-Date.now())/1000)} 秒後再試。`;return}
  const h=await sha(Gate.cfg.salt+$('gatePw').value);
  if(h===Gate.cfg.hash){try{sessionStorage.setItem('fitGate',h)}catch(e){}$('gatePw').value='';gateOpen()}
  else{gateFail++;$('gatePw').value='';if(gateFail>=5){gateWait=Date.now()+30000;gateFail=0;$('gateErr').textContent='密碼錯誤次數過多，請 30 秒後再試。'}else $('gateErr').textContent=`通關密碼錯誤（${gateFail}/5）。`}};
