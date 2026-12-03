@@ -649,7 +649,7 @@ function scoreRows(RAWS){
   for(const it of ITEMS){let v=o.v[it.k];
    if(it.k=='hang'&&G.hangSec&&!(v>=1)&&o.sec!==null){const x=pts(G.hangSec,o.sec);s.hang=x;tot+=x;if(x<ITH('hang'))zero.push('hang');continue}
    if(v===null){if(MF){s[it.k]=0;zero.push(it.k);miss.push(it.k)}else blank.push(it.k);continue}
-   if(it.low&&v>=9999){s[it.k]=0;zero.push(it.k);continue} // 99999 等為「未完成」代碼，比照體能成績管理給 0 分
+   if(it.low&&(v===0||v>=9999)){s[it.k]=0;zero.push(it.k);continue} // 1500 公尺 0 秒（未測驗）或 99999（未完成）一律給 0 分
    if(v<it.lim[0]||v>it.lim[1]){bad.push(it.k);continue}
    const x=pts(G[it.k],v,it.low);s[it.k]=x;tot+=x;if(x<ITH(it.k))zero.push(it.k)}
   const st=bad.length?'待查':blank.length?'未完測':(tot>=PASS(o)&&!(RULE.strict&&zero.length))?'及格':'不及格';
@@ -1074,12 +1074,11 @@ $('frb').onclick=()=>{USERACT=false;frSync()};
 // ===== 待更正便條：列出同步資料中的異常數值 =====
 function fixIssues(){const L=[];
  for(const t of sortT(FR.tests.slice())){const raw=CACHE[t.id];if(!raw)continue;
-  for(const p of scoreRows(raw)){const ks=new Set(p.bad||[]);if(p.v.run===0)ks.add('run');
-   for(const k of ks){const it=ITEMS.find(i=>i.k==k),v=p.v[k];L.push({t,p,it,v,zero:k=='run'&&v===0})}}}
+  for(const p of scoreRows(raw)){const ks=new Set(p.bad||[]);
+   for(const k of ks){const it=ITEMS.find(i=>i.k==k),v=p.v[k];L.push({t,p,it,v})}}}
  return L}
 const fixLine=x=>{const u=[x.p.D,x.p.C,x.p.S].filter(Boolean).join(' ');
- return x.zero?`${esc(u)}｜<b>${esc(x.p.name)}</b>｜1500公尺登錄 <span class="fv">0 秒</span> <span class="fz">→ 若為缺考請改為空白（體能成績管理會誤給 20 分）</span>`
-  :`${esc(u)}｜<b>${esc(x.p.name)}</b>｜${x.it.n}登錄 <span class="fv">${esc(x.v)} ${x.it.u}</span> <span class="fz">→ 超出合理範圍 ${x.it.lim[0]}–${x.it.lim[1]} ${x.it.u}，疑似登打錯誤</span>`};
+ return `${esc(u)}｜<b>${esc(x.p.name)}</b>｜${x.it.n}登錄 <span class="fv">${esc(x.v)} ${x.it.u}</span> <span class="fz">→ 超出合理範圍 ${x.it.lim[0]}–${x.it.lim[1]} ${x.it.u}，疑似登打錯誤</span>`};
 let FIX=[];
 function fixNote(){FIX=fixIssues();const note=$('fixNote'),tab=$('fixTab');
  if(!FIX.length){note.classList.add('hide');tab.classList.add('hide');return}
@@ -1092,7 +1091,7 @@ function fixNote(){FIX=fixIssues();const note=$('fixNote'),tab=$('fixTab');
 $('fixMin').onclick=()=>{$('fixNote').classList.add('hide');$('fixTab').classList.remove('hide');try{localStorage.setItem('fitFixMin',$('fixNote').dataset.sig||'')}catch(e){}};
 $('fixTab').onclick=()=>{$('fixNote').classList.remove('hide');$('fixTab').classList.add('hide');try{localStorage.removeItem('fitFixMin')}catch(e){}};
 $('fixCopy').onclick=()=>{const h=['期別','大隊','中隊','分隊','姓名','項目','登錄數值','單位','問題'];
- const TB='\t',NL='\n',T=[h.join(TB),...FIX.map(x=>[x.t.name,x.p.D,x.p.C,x.p.S,x.p.name,x.it.n,x.v,x.it.u,x.zero?'0 秒，若為缺考請改為空白':'超出合理範圍 '+x.it.lim[0]+'–'+x.it.lim[1]].join(TB))].join(NL);
+ const TB='\t',NL='\n',T=[h.join(TB),...FIX.map(x=>[x.t.name,x.p.D,x.p.C,x.p.S,x.p.name,x.it.n,x.v,x.it.u,'超出合理範圍 '+x.it.lim[0]+'–'+x.it.lim[1]].join(TB))].join(NL);
  navigator.clipboard.writeText(T).then(()=>{$('fixCopy').textContent='已複製';setTimeout(()=>$('fixCopy').textContent='複製清單',1500)},()=>{$('fixCopy').textContent='無法複製'})};
 frSync();
 // 上方選單自動隱藏
